@@ -239,7 +239,7 @@ def download():
         asyncio.run(download_single(arg, download_dir, show_browser))
     
     elapsed_time = time.time() - start_time
-    console.print(f"[cyan]总用时: {elapsed_time:.2f}秒[/cyan]")
+    console.print(f"[cyan]总用时: {elapsed_time:.2f} 秒[/cyan]")
 
 if __name__ == "__main__":
     download()
