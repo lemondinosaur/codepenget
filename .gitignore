@@ -17,32 +17,19 @@ sdist/
 var/
 wheels/
 *.egg-info/
-.installed.cfg
+.installed.codepenget
+pip-wheel-metadata/
+share/python-wheels/
 *.egg
+MANIFEST
 
-# Virtual Environment
+# Virtual Environments
 codepenget-env/
-env/
 venv/
+env/
 ENV/
 env.bak/
 venv.bak/
-
-# Playwright
-debug_*.png
-debug_*.html
-error_screenshot.png
-playwright_error.png
-
-# Project Specific
-codepen_exports/
-.codepenget_auth.json
-
-# Mac系统文件
-.DS_Store
-._*
-.Spotlight-V100
-.Trashes
 
 # IDE
 .vscode/
@@ -51,7 +38,28 @@ codepen_exports/
 *.swo
 *~
 
-# 其他
+# OS
+.DS_Store
+Thumbs.db
+
+# Project specific
+*.json
+!setup.py
+!README.md
+!requirements*.txt
+!pen_urls.json.example
+
+# Logs
 *.log
-*.tmp
-*.temp
+logs/
+
+# Downloads
+codepen_exports/
+temp_*/
+
+# Debug files
+debug_*.png
+*.debug
+
+# User settings
+.codepenget_auth.json

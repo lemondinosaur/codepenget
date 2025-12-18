@@ -1,18 +1,20 @@
+# codepenget/utils.py
 import os
 import time
 import zipfile
 import asyncio
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Dict, Any
+import json
+import sys
+
 from playwright.async_api import async_playwright, Browser, Page, Download, Locator
+from rich.console import Console
 
-async def export_pen_as_zip(codepen_url: str, download_dir: Optional[str] = None) -> Optional[str]:
-    if download_dir is None:
-        download_dir = os.path.join(os.getcwd(), 'codepen_exports')
-    download_path = Path(download_dir)
-    download_path.mkdir(parents=True, exist_ok=True)
+console = Console()
 
-    storage_state_path = Path.home() / ".codepenget_auth.json"
+async def ensure_login(storage_state_path: Path, show_browser: bool = False) -> Dict[str, Any]:
+    from playwright.async_api import async_playwright
     
     playwright = await async_playwright().start()
     browser = None
@@ -23,6 +25,117 @@ async def export_pen_as_zip(codepen_url: str, download_dir: Optional[str] = None
             channel="chrome",
             args=["--disable-blink-features=AutomationControlled", "--window-size=1600,900"],
         )
+        
+        if storage_state_path.exists():
+            context = await browser.new_context(
+                viewport={"width": 1600, "height": 900},
+                user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+                accept_downloads=True,
+                ignore_https_errors=True,
+                storage_state=storage_state_path
+            )
+            page = await context.new_page()
+            await page.goto("https://codepen.io", wait_until="domcontentloaded", timeout=10000)
+            await page.wait_for_timeout(2000)
+            
+            try:
+                await page.wait_for_selector('img[alt*="avatar"], img[alt*="Avatar"]', timeout=5000)
+                console.print("[green]登录状态有效[/green]")
+                await context.close()
+                
+                if show_browser:
+                    new_browser = await playwright.chromium.launch(
+                        headless=False,
+                        channel="chrome",
+                        args=["--disable-blink-features=AutomationControlled", "--window-size=1600,900"],
+                    )
+                else:
+                    new_browser = await playwright.chromium.launch(
+                        headless=True,
+                        args=["--disable-blink-features=AutomationControlled"],
+                    )
+                
+                await browser.close()
+                return {
+                    'browser': new_browser,
+                    'playwright': playwright,
+                    'storage_state': storage_state_path
+                }
+            except:
+                console.print("[yellow]登录状态可能已过期，需要重新登录[/yellow]")
+                await context.close()
+        
+        context = await browser.new_context(
+            viewport={"width": 1600, "height": 900},
+            user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+            accept_downloads=True,
+            ignore_https_errors=True
+        )
+        page = await context.new_page()
+        await page.goto("https://codepen.io", wait_until="domcontentloaded", timeout=10000)
+        await asyncio.sleep(3)
+        
+        console.print("\n" + "="*60)
+        console.print("请在浏览器中登录CodePen（右上角显示头像后）")
+        console.print("回到终端输入 'y' 并按回车继续")
+        console.print("="*60 + "\n")
+        
+        while True:
+            console.print("输入 'y' 继续，或 'exit' 退出: ", end='')
+            try:
+                loop = asyncio.get_event_loop()
+                user_input = await loop.run_in_executor(None, sys.stdin.readline)
+                user_input = user_input.strip().lower()
+            except:
+                user_input = input("").strip().lower()
+            
+            if user_input == 'y':
+                await context.storage_state(path=storage_state_path)
+                console.print("[green]登录状态已保存[/green]")
+                break
+            elif user_input == 'exit':
+                raise KeyboardInterrupt("用户退出")
+            else:
+                console.print(f"无效输入 '{user_input}'")
+        
+        await context.close()
+        
+        if show_browser:
+            new_browser = await playwright.chromium.launch(
+                headless=False,
+                channel="chrome",
+                args=["--disable-blink-features=AutomationControlled", "--window-size=1600,900"],
+            )
+        else:
+            new_browser = await playwright.chromium.launch(
+                headless=True,
+                args=["--disable-blink-features=AutomationControlled"],
+            )
+        
+        await browser.close()
+        return {
+            'browser': new_browser,
+            'playwright': playwright,
+            'storage_state': storage_state_path
+        }
+        
+    except Exception as e:
+        console.print(f"[red]登录错误: {e}[/red]")
+        if browser:
+            await browser.close()
+        await playwright.stop()
+        return None
+
+async def export_pen_as_zip(codepen_url: str, download_dir: str, show_browser: bool, storage_state_path: Path, context_cache: Dict[str, Any]) -> Optional[str]:
+    download_path = Path(download_dir)
+    download_path.mkdir(parents=True, exist_ok=True)
+    
+    try:
+        browser = context_cache.get('browser')
+        playwright = context_cache.get('playwright')
+        
+        if not browser or not playwright:
+            return None
         
         context = await browser.new_context(
             viewport={"width": 1600, "height": 900},
@@ -36,34 +149,20 @@ async def export_pen_as_zip(codepen_url: str, download_dir: Optional[str] = None
         page.set_default_timeout(45000)
         page.set_default_navigation_timeout(60000)
         
-        print(f"访问: {codepen_url}")
         await page.goto(codepen_url, wait_until="domcontentloaded", timeout=60000)
         await asyncio.sleep(3)
         
-        print("\n" + "="*60)
-        print("请在浏览器中登录CodePen（右上角显示头像后）")
-        print("回到终端输入 'y' 并按回车继续")
-        print("="*60 + "\n")
-        
-        await wait_for_user_confirmation(context, storage_state_path)
-        
-        print("正在查找Export按钮...")
         export_button = await find_export_button(page)
         
         if not export_button:
-            print("找不到Export按钮")
-            await save_debug_screenshot(page, "no_export_button")
             return None
         
-        print("点击Export按钮...")
         await export_button.click()
         await asyncio.sleep(2)
         
         zip_option = await find_export_zip_option(page)
         
         if not zip_option:
-            print("找不到Export .zip选项")
-            await save_debug_screenshot(page, "no_zip_option")
             return None
         
         async with page.expect_download(timeout=45000) as download_info:
@@ -72,7 +171,6 @@ async def export_pen_as_zip(codepen_url: str, download_dir: Optional[str] = None
         try:
             download = await asyncio.wait_for(download_info.value, timeout=45000)
         except (asyncio.TimeoutError, TimeoutError):
-            print("下载超时")
             return None
         
         save_path = download_path / download.suggested_filename
@@ -80,53 +178,13 @@ async def export_pen_as_zip(codepen_url: str, download_dir: Optional[str] = None
         await asyncio.sleep(3)
         
         if not save_path.exists():
-            print("下载文件不存在")
             return None
         
-        file_size_kb = save_path.stat().st_size / 1024
-        print(f"下载完成: {save_path.name} ({file_size_kb:.1f} KB)")
-        
-        if await validate_zip_file(save_path):
-            return str(save_path.absolute())
+        await context.close()
         return str(save_path.absolute())
         
     except Exception as e:
-        print(f"错误: {e}")
-        import traceback
-        traceback.print_exc()
         return None
-        
-    finally:
-        if browser:
-            await browser.close()
-        await playwright.stop()
-
-async def wait_for_user_confirmation(context, storage_state_path: Path):
-    import sys
-    
-    while True:
-        print("输入 'y' 继续，或 'exit' 退出: ", end='', flush=True)
-        
-        try:
-            loop = asyncio.get_event_loop()
-            user_input = await loop.run_in_executor(None, sys.stdin.readline)
-            user_input = user_input.strip().lower()
-        except:
-            user_input = input("").strip().lower()
-        
-        if user_input == 'y':
-            print("正在保存登录状态...")
-            try:
-                await context.storage_state(path=storage_state_path)
-                print("登录状态已保存")
-            except Exception as e:
-                print(f"保存状态出错: {e}")
-            await asyncio.sleep(2)
-            return
-        elif user_input == 'exit':
-            raise KeyboardInterrupt("用户退出")
-        else:
-            print(f"无效输入 '{user_input}'")
 
 async def find_export_button(page: Page) -> Optional[Locator]:
     await asyncio.sleep(1)
@@ -219,42 +277,42 @@ async def find_export_zip_option(page: Page) -> Optional[Locator]:
     
     return None
 
-async def save_debug_screenshot(page: Page, name: str):
-    try:
-        path = f"debug_{name}_{int(time.time())}.png"
-        await page.screenshot(path=path, full_page=True)
-        print(f"调试截图: {path}")
-    except:
-        pass
-
-async def validate_zip_file(file_path: Path) -> bool:
-    try:
-        with zipfile.ZipFile(file_path, 'r') as zf:
-            file_list = zf.namelist()
-            print(f"ZIP验证成功，包含 {len(file_list)} 个文件")
-            
-            if file_list:
-                print("文件结构:")
-                for file in sorted(file_list)[:10]:
-                    if file.endswith('/'):
-                        print(f"  文件夹: {file}")
-                    else:
-                        print(f"  文件: {file}")
-                
-                if len(file_list) > 10:
-                    print(f"  还有 {len(file_list)-10} 个文件...")
-            
-            return True
-            
-    except zipfile.BadZipFile:
-        print("无效的ZIP文件")
-        return False
-    except Exception:
-        return True
-
 def export_pen_as_zip_sync(codepen_url: str, download_dir: Optional[str] = None) -> Optional[str]:
     try:
         return asyncio.run(export_pen_as_zip(codepen_url, download_dir))
     except Exception as e:
-        print(f"运行错误: {e}")
         return None
+
+def extract_pen_id(url: str) -> str:
+    import re
+    match = re.search(r'/pen/([^/?#]+)', url)
+    return match.group(1) if match else "unknown"
+
+async def unzip_and_rename(zip_path: Path, target_dir: Path, pen_id: str):
+    try:
+        with zipfile.ZipFile(zip_path, 'r') as zf:
+            top_level_dirs = [name for name in zf.namelist() if '/' in name]
+            if top_level_dirs:
+                first_dir = top_level_dirs[0].split('/')[0]
+                zf.extractall(target_dir / f"temp_{pen_id}")
+                temp_dir = target_dir / f"temp_{pen_id}"
+                if (temp_dir / first_dir).exists():
+                    (temp_dir / first_dir).rename(target_dir / pen_id)
+                else:
+                    temp_dir.rename(target_dir / pen_id)
+            else:
+                zf.extractall(target_dir / pen_id)
+    except Exception as e:
+        pass
+    finally:
+        if zip_path.exists():
+            zip_path.unlink()
+        temp_dir = target_dir / f"temp_{pen_id}"
+        if temp_dir.exists():
+            import shutil
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+def load_urls_from_json(json_path: str):
+    import json
+    with open(json_path, 'r') as f:
+        return json.load(f)
