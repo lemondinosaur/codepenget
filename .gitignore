@@ -1,0 +1,57 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual Environment
+codepenget-env/
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Playwright
+debug_*.png
+debug_*.html
+error_screenshot.png
+playwright_error.png
+
+# Project Specific
+codepen_exports/
+.codepenget_auth.json
+
+# Mac系统文件
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# 其他
+*.log
+*.tmp
+*.temp
