@@ -221,7 +221,7 @@ def download():
             console.print(f"[cyan]找到 {len(pen_urls)} 个Pen[/cyan]")
             console.print(f"[cyan]并发数: {max_concurrent}[/cyan]")
             if show_browser:
-                console.print(f"[yellow]show模式: 并发数限制为5[/yellow]")
+                console.print(f"[yellow]show 模式: 并发数限制为 6[/yellow]")
             
             asyncio.run(download_concurrent(pen_urls, download_dir, show_browser, max_concurrent))
         except Exception as e:
